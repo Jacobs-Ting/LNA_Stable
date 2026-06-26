@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RF 放大器/振盪器 寬頻穩定性分析沙盒</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.4/d3.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #f8f9fa;
+            --panel-bg: #ffffff;
+            --border-color: #dee2e6;
+            --text-main: #333333;
+            --source-color: #d9534f;
+            --load-color: #5cb85c;
+            --warn-color: rgba(255, 193, 7, 0.4);
+            --freq-color: #6f42c1;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 20px; display: flex; justify-content: center; }
+        .container { display: flex; gap: 20px; max-width: 1200px; width: 100%; }
+        .panel { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .controls-panel { flex: 1; min-width: 360px; }
+        .viz-panel { flex: 2; display: flex; flex-direction: column; align-items: center; }
+        h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; }
+        .slider-group { margin-bottom: 12px; background: #f1f3f5; padding: 10px; border-radius: 6px; }
+        .freq-group { background: #e0d4f5; border: 2px solid var(--freq-color); }
+        .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; font-size: 0.9rem; }
+        input[type="range"] { width: 55%; }
+        .val-display { width: 45px; text-align: right; font-family: monospace; font-weight: bold; }
+        .results { width: 100%; margin-top: 15px; padding: 15px; background: #e9ecef; border-radius: 6px; font-family: monospace; font-size: 1rem; }
+        .status { font-weight: bold; font-size: 1.1rem; margin-top: 8px; }
+        .status.stable { color: var(--load-color); }
+        .status.unstable { color: var(--source-color); }
+        .status.osc-success { color: #d35400; font-size: 1.2rem; }
+        svg { background-color: #fff; border: 1px solid var(--border-color); border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; margin-top: 15px; font-size: 0.9rem; }
+        .legend-item { display: flex; align-items: center; gap: 5px; }
+        .color-box { width: 15px; height: 15px; border-radius: 3px; }
+        .info-box { width: 100%; margin-top: 15px; padding: 15px 20px; background-color: #e3f2fd; border-left: 5px solid #0d6efd; border-radius: 4px; font-size: 0.95rem; line-height: 1.5; }
+        .info-box h3 { margin-top: 0; margin-bottom: 8px; font-size: 1.1rem; color: #084298; }
+        .info-box li { margin-bottom: 6px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="panel controls-panel">
+        <h2>環境與頻率變數</h2>
+        <div id="freq-slider-container" class="slider-group freq-group">
+            <strong style="color: var(--freq-color);">工作頻率 (Frequency) [GHz]</strong>
+        </div>
+
+        <h2>基準 S 參數設定 (於 f0 = 10 GHz)</h2>
+        <div id="sliders-container"></div>
+        
+        <h2>振盪器終端負載設定</h2>
+        <div id="load-slider-container" class="slider-group" style="background:#fff3cd;">
+            <strong>ΓL (Load Reflection Coeff.)</strong>
+        </div>
+    </div>
+
+    <div class="panel viz-panel">
+        <h2>寬頻 Smith Chart 動態分析</h2>
+        <div id="smith-chart"></div>
+        
+        <div class="legend">
+            <div class="legend-item"><div class="color-box" style="background: var(--source-color);"></div> Source Circle</div>
+            <div class="legend-item"><div class="color-box" style="background: var(--load-color);"></div> Load Circle</div>
+            <div class="legend-item"><div class="color-box" style="background: var(--warn-color); border: 1px solid #ccc;"></div> 起振警戒區 (黃)</div>
+            <div class="legend-item"><div class="color-box" style="background: #000; border-radius: 50%;"></div> ΓL 負載點</div>
+        </div>
+
+        <div class="results" id="results-display"></div>
+
+        <div class="info-box">
+            <h3>💡 頻率響應判讀指南</h3>
+            <ul>
+                <li>拖曳紫色的<strong>頻率滑桿</strong>，這等同於在網路上分析儀 (VNA) 上進行 Broadband Sweep。</li>
+                <li><strong>低頻危機：</strong> 當頻率降低時，<code>|S21|</code> 會急遽上升，您會看到穩定圓迅速擴大並吞噬史密斯圖，這是放大器最容易發生寄生震盪的區域。</li>
+                <li><strong>相位旋轉：</strong> 頻率改變會造成傳輸線的相位延遲，因此穩定圓會在圖上順時針旋轉。觀察您的 <code>ΓL</code> 負載點是否會在特定頻率下，不幸落入黃色起振區！</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<script>
+    const width = 450, height = 450, radius = 210;
+    const cx = width / 2, cy = height / 2;
+    const f0 = 10.0; // 基準頻率 10 GHz
+
+    const params = {
+        freq:    { val: 10.0, min: 1, max: 20, step: 0.1 },
+        s11_mag: { val: 0.6, min: 0, max: 1.5, step: 0.01 }, s11_ang: { val: 120, min: -180, max: 180, step: 1 },
+        s12_mag: { val: 0.1, min: 0, max: 1, step: 0.001 },  s12_ang: { val: -45, min: -180, max: 180, step: 1 },
+        s21_mag: { val: 10.0, min: 0, max: 20, step: 0.1 },  s21_ang: { val: 45, min: -180, max: 180, step: 1 },
+        s22_mag: { val: 0.5, min: 0, max: 1.5, step: 0.01 }, s22_ang: { val: -90, min: -180, max: 180, step: 1 },
+        gL_mag:  { val: 0.8, min: 0, max: 1, step: 0.01 },   gL_ang:  { val: 45, min: -180, max: 180, step: 1 }
+    };
+
+    function createSlider(container, portText, magKey, angKey, isFreq=false) {
+        const group = isFreq ? d3.select(container) : d3.select(container).append("div").attr("class", portText.includes('Γ') ? "" : "slider-group");
+        if(!portText.includes('Γ') && !isFreq) group.append("strong").text(portText);
+        
+        let configs = isFreq ? [[magKey, 'Freq (GHz)']] : [[magKey, '|Mag|'], [angKey, '∠Deg']];
+        
+        configs.forEach(([key, label]) => {
+            const p = params[key];
+            const row = group.append("div").attr("class", "slider-row");
+            row.append("span").text(label);
+            row.append("input").attr("type", "range").attr("min", p.min).attr("max", p.max).attr("step", p.step).attr("value", p.val)
+                .on("input", function() {
+                    params[key].val = parseFloat(this.value);
+                    d3.select(`#val-${key}`).text(this.value);
+                    updateAnalysis();
+                });
+            row.append("span").attr("id", `val-${key}`).attr("class", "val-display").text(p.val);
+        });
+    }
+
+    createSlider("#freq-slider-container", "Frequency", "freq", "", true);
+    createSlider("#sliders-container", "S11", "s11_mag", "s11_ang");
+    createSlider("#sliders-container", "S21", "s21_mag", "s21_ang");
+    createSlider("#sliders-container", "S12", "s12_mag", "s12_ang");
+    createSlider("#sliders-container", "S22", "s22_mag", "s22_ang");
+    createSlider("#load-slider-container", "ΓL", "gL_mag", "gL_ang");
+
+    const svg = d3.select("#smith-chart").append("svg").attr("width", width).attr("height", height);
+    svg.append("defs").append("clipPath").attr("id", "smith-clip").append("circle").attr("cx", cx).attr("cy", cy).attr("r", radius);
+    
+    const shadingLayer = svg.append("g");
+    const baseChart = svg.append("g");
+    baseChart.append("circle").attr("cx", cx).attr("cy", cy).attr("r", radius).style("fill", "none").style("stroke", "#bbb").style("stroke-width", 2);
+    baseChart.append("line").attr("x1", cx - radius).attr("y1", cy).attr("x2", cx + radius).attr("y2", cy).style("stroke", "#ddd").style("stroke-width", 1);
+    [0.5, 1, 2].forEach(r_norm => {
+        let center_x = cx + radius * (r_norm / (r_norm + 1));
+        let r_circle = radius * (1 / (r_norm + 1));
+        baseChart.append("circle").attr("cx", center_x).attr("cy", cy).attr("r", r_circle).style("fill", "none").style("stroke", "#eee").style("stroke-width", 1);
+    });
+    const dynamicLayer = svg.append("g");
+
+    function mapToSVG(complexNum) { return { x: cx + complexNum.re * radius, y: cy - complexNum.im * radius }; }
+    function toComplex(mag, angDeg) { return math.complex({r: mag, phi: angDeg * Math.PI / 180}); }
+
+    function drawUnstableRegion(centerSVG, rSVG, fillInside) {
+        if (fillInside) {
+            shadingLayer.append("circle").attr("cx", centerSVG.x).attr("cy", centerSVG.y).attr("r", rSVG).attr("clip-path", "url(#smith-clip)").style("fill", "var(--warn-color)");
+        } else {
+            let pathStr = `M ${cx-radius},${cy} a ${radius},${radius} 0 1,0 ${radius*2},0 a ${radius},${radius} 0 1,0 -${radius*2},0 M ${centerSVG.x - rSVG},${centerSVG.y} a ${rSVG},${rSVG} 0 1,0 ${rSVG*2},0 a ${rSVG},${rSVG} 0 1,0 -${rSVG*2},0`;
+            shadingLayer.append("path").attr("d", pathStr).attr("clip-path", "url(#smith-clip)").style("fill", "var(--warn-color)").style("fill-rule", "evenodd");
+        }
+    }
+
+    function updateAnalysis() {
+        let f = params.freq.val;
+        
+        // 物理頻率響應模型建構
+        // 1. 延遲 (Phase Rotation): 每 GHz 產生一定的相位旋轉 (S11/S22 走兩次路徑轉兩倍)
+        let delay_deg = 20; 
+        let phase_offset = -delay_deg * (f - f0);
+        
+        // 2. 增益與耦合變化 (Gain & Coupling roll-off)
+        // 增益在低頻很高，高頻衰減
+        let mag21 = params.s21_mag.val * (f0 / Math.max(f, 0.5)); 
+        // 寄生電容耦合在高頻變強
+        let mag12 = Math.min(params.s12_mag.val * (f / f0), 0.99);
+
+        // 套用有效頻率響應產生新的 S 參數
+        let s11 = toComplex(params.s11_mag.val, params.s11_ang.val + (phase_offset * 2));
+        let s12 = toComplex(mag12, params.s12_ang.val + phase_offset);
+        let s21 = toComplex(mag21, params.s21_ang.val + phase_offset);
+        let s22 = toComplex(params.s22_mag.val, params.s22_ang.val + (phase_offset * 2));
+        let gL  = toComplex(params.gL_mag.val,  params.gL_ang.val);
+
+        let delta = math.subtract(math.multiply(s11, s22), math.multiply(s12, s21));
+        let delta_mag = math.abs(delta);
+        let s11_mag = math.abs(s11);
+        let s22_mag = math.abs(s22);
+        
+        let K = (1 - Math.pow(s11_mag, 2) - Math.pow(s22_mag, 2) + Math.pow(delta_mag, 2)) / (2 * math.abs(math.multiply(s12, s21)));
+
+        let den_Cs = Math.pow(s11_mag, 2) - Math.pow(delta_mag, 2);
+        let Cs = math.divide(math.conj(math.subtract(s11, math.multiply(delta, math.conj(s22)))), den_Cs);
+        let Rs = math.abs(math.divide(math.multiply(s12, s21), den_Cs));
+
+        let den_Cl = Math.pow(s22_mag, 2) - Math.pow(delta_mag, 2);
+        let Cl = math.divide(math.conj(math.subtract(s22, math.multiply(delta, math.conj(s11)))), den_Cl);
+        let Rl = math.abs(math.divide(math.multiply(s12, s21), den_Cl));
+
+        let num_gIn = math.multiply(math.multiply(s12, s21), gL);
+        let den_gIn = math.subtract(1, math.multiply(s22, gL));
+        let gIn = math.add(s11, math.divide(num_gIn, den_gIn));
+        let gIn_mag = math.abs(gIn);
+
+        // --- 繪圖邏輯 ---
+        shadingLayer.selectAll("*").remove();
+        dynamicLayer.selectAll("*").remove();
+        
+        let svg_Cs = mapToSVG(Cs); let svg_Cl = mapToSVG(Cl); let svg_gL = mapToSVG(gL);
+
+        // Origin Test
+        drawUnstableRegion(svg_Cs, Rs * radius, (s22_mag < 1) !== (math.abs(Cs) < Rs));
+        drawUnstableRegion(svg_Cl, Rl * radius, (s11_mag < 1) !== (math.abs(Cl) < Rl));
+
+        dynamicLayer.append("circle").attr("cx", svg_Cs.x).attr("cy", svg_Cs.y).attr("r", Rs * radius).style("fill", "none").style("stroke", "#d9534f").style("stroke-width", 1.5);
+        dynamicLayer.append("circle").attr("cx", svg_Cl.x).attr("cy", svg_Cl.y).attr("r", Rl * radius).style("fill", "none").style("stroke", "#5cb85c").style("stroke-width", 1.5);
+        dynamicLayer.append("circle").attr("cx", svg_gL.x).attr("cy", svg_gL.y).attr("r", 5).style("fill", "#000");
+        dynamicLayer.append("text").attr("x", svg_gL.x + 8).attr("y", svg_gL.y + 4).text("ΓL").style("font-size", "12px").style("font-weight", "bold");
+
+        let kStatus = (K > 1 && delta_mag < 1) ? "<span class='status stable'>無條件穩定 (Safe)</span>" : "<span class='status unstable'>潛在不穩定 (Risk)</span>";
+        let oscStatus = gIn_mag > 1.0 ? "<span class='status osc-success'>✅ 滿足起振條件 (|Γin| > 1)</span>" : "<span class='status'>❌ 系統衰減中 (|Γin| < 1)</span>";
+
+        d3.select("#results-display").html(`
+            <div style="color: var(--freq-color); font-weight: bold; font-size: 1.1em; border-bottom: 1px solid #ccc; padding-bottom: 5px; margin-bottom: 10px;">
+                當前運算頻率 : ${f.toFixed(1)} GHz
+            </div>
+            <div>1. 當下有效增益 : |S21| = <strong>${mag21.toFixed(2)}</strong></div>
+            <div>2. 放大器本質 : K = <strong>${K.toFixed(3)}</strong> <br>${kStatus}</div>
+            <hr style="border:0; border-top:1px dashed #ccc; margin: 10px 0;">
+            <div>3. 終端負載 (Port 2) : ΓL = <strong>${params.gL_mag.val.toFixed(2)} ∠ ${params.gL_ang.val.toFixed(1)}°</strong></div>
+            <div style="font-size: 1.15em; margin-top: 5px;">4. 輸入反射 (Port 1) : |Γin| = <strong>${gIn_mag.toFixed(3)}</strong></div>
+            <div style="margin-top: 8px;">${oscStatus}</div>
+        `);
+    }
+
+    updateAnalysis();
+</script>
+</body>
+</html>
