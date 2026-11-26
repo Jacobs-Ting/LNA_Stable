@@ -18,6 +18,12 @@
             --freq-color: #6f42c1;
         }
         body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 20px; display: flex; justify-content: center; }
+        * { box-sizing: border-box; }
+        button, select { padding: 7px; margin: 5px 0; }
+        table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+        th, td { padding: 6px; border-bottom: 1px solid #ccc; text-align: right; }
+        th:first-child, td:first-child { text-align: left; }
+        @media (max-width: 900px) { .container { flex-direction: column; } .controls-panel { min-width: 0 !important; } #smith-chart { width: 100%; } #smith-chart svg { max-width: 100%; height: auto; } }
         .container { display: flex; gap: 20px; max-width: 1200px; width: 100%; }
         .panel { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
         .controls-panel { flex: 1; min-width: 360px; }
@@ -27,6 +33,9 @@
         .freq-group { background: #e0d4f5; border: 2px solid var(--freq-color); }
         .slider-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; font-size: 0.9rem; }
         input[type="range"] { width: 55%; }
+        #sliders-container .val-display { width: 86px; flex-shrink: 0; }
+        #sliders-container input[type="range"] { width: 45%; }
+        .s-detail { font-size: .85rem; color: #555; overflow-wrap: anywhere; margin-top: 5px; }
         .val-display { width: 45px; text-align: right; font-family: monospace; font-weight: bold; }
         .results { width: 100%; margin-top: 15px; padding: 15px; background: #e9ecef; border-radius: 6px; font-family: monospace; font-size: 1rem; }
         .status { font-weight: bold; font-size: 1.1rem; margin-top: 8px; }
@@ -40,20 +49,56 @@
         .info-box { width: 100%; margin-top: 15px; padding: 15px 20px; background-color: #e3f2fd; border-left: 5px solid #0d6efd; border-radius: 4px; font-size: 0.95rem; line-height: 1.5; }
         .info-box h3 { margin-top: 0; margin-bottom: 8px; font-size: 1.1rem; color: #084298; }
         .info-box li { margin-bottom: 6px; }
+        .formula { margin: 8px 0; padding: 10px 12px; background: #fff; border: 1px solid #c8ddf0; border-radius: 4px; overflow-x: auto; }
+        .formula math { font-size: 1.05rem; }
+        .app { width: 100%; max-width: 1200px; }
+        [hidden] { display: none !important; }
+        .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+        .tabs button { background: white; border: 1px solid #ccc; border-radius: 6px; cursor: pointer; }
+        .tabs button[aria-selected="true"] { background: #6f42c1; color: white; border-color: #6f42c1; }
+        .sweep-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+        .sweep-controls input[type="number"] { width: 90px; padding: 7px; }
+        #k-chart svg, #frequency-chart svg { width: 100%; height: auto; border-radius: 6px; box-shadow: none; }
+        .criterion { font-weight: bold; color: #084298; }
     </style>
 </head>
 <body>
 
-<div class="container">
+<main class="app">
+<nav class="tabs" role="tablist" aria-label="模擬分析分頁">
+    <button id="tab-smith" type="button" role="tab" aria-selected="true" aria-controls="page-smith">第一分頁 · S 參數與穩定圓</button>
+    <button id="tab-resistance" type="button" role="tab" aria-selected="false" aria-controls="page-resistance" tabindex="-1">第二分頁 · K / Gain–電阻掃描</button>
+</nav>
+<div class="container" id="page-smith" role="tabpanel" aria-labelledby="tab-smith">
     <div class="panel controls-panel">
+        <h2>匯入放大器 Touchstone 檔案</h2>
+        <div class="slider-group">
+            <label for="touchstone-file">選擇二埠 S 參數檔（.s2p / .ts）</label>
+            <input id="touchstone-file" type="file" accept=".s2p,.ts,.snp">
+            <button id="reset-touchstone" type="button" disabled>還原手動 S 參數模型</button>
+            <p id="touchstone-status" role="status">目前使用手動教學模型。</p>
+            <p style="font-size:.85rem">支援 Touchstone 1.x 與 2.x 的二埠完整矩陣、50 Ω、S 參數，格式 RI／MA／DB，單位 Hz／kHz／MHz／GHz。檔案僅在本機瀏覽器讀取。匯入後停用手動 S 滑桿，兩頁皆使用檔案資料；頻點間以實部／虛部線性插值，不外插。</p>
+            <a href="https://www.ibis.org/touchstone_ver2.1/touchstone_ver2_1.pdf" target="_blank" rel="noopener noreferrer">Touchstone 格式規範</a>
+        </div>
         <h2>環境與頻率變數</h2>
         <div id="freq-slider-container" class="slider-group freq-group">
             <strong style="color: var(--freq-color);">工作頻率 (Frequency) [GHz]</strong>
         </div>
 
-        <h2>基準 S 參數設定 (於 f0 = 10 GHz)</h2>
+        <h2 id="s-parameters-title">基準 S 參數設定 (於 f0 = 10 GHz)</h2>
+        <p id="s-parameters-note" style="font-size:.85rem">手動設定 10 GHz 的基準值，由頻率模型產生其他頻率的 S 參數。</p>
         <div id="sliders-container"></div>
         
+        <h2>穩定化電阻設計（Z₀ = 50 Ω）</h2>
+        <div class="slider-group">
+            <label><input id="resistor-enabled" type="checkbox" checked> 啟用穩定化電阻</label><br>
+            <label for="resistor-position">位置：</label><select id="resistor-position"><option value="input">輸入端</option><option value="output">輸出端</option></select>
+            <label for="resistor-type">接法：</label><select id="resistor-type"><option value="series">串聯</option><option value="shunt">並聯至地</option></select>
+            <div class="slider-row"><label for="resistor-value">電阻 (Ω)</label><input id="resistor-value" type="number" min="0" max="10000" step="1" value="25"></div>
+            <p style="font-size:.85rem">串聯 0 Ω 為直通；並聯須大於 0 Ω。停用可還原原電路。</p>
+            <button id="find-resistor" type="button">搜尋全頻段穩定電阻</button>
+            <div id="design-message" role="status" style="font-size:.85rem" ></div>
+        </div>
         <h2>振盪器終端負載設定</h2>
         <div id="load-slider-container" class="slider-group" style="background:#fff3cd;">
             <strong>ΓL (Load Reflection Coeff.)</strong>
@@ -67,26 +112,85 @@
         <div class="legend">
             <div class="legend-item"><div class="color-box" style="background: var(--source-color);"></div> Source Circle</div>
             <div class="legend-item"><div class="color-box" style="background: var(--load-color);"></div> Load Circle</div>
-            <div class="legend-item"><div class="color-box" style="background: var(--warn-color); border: 1px solid #ccc;"></div> 起振警戒區 (黃)</div>
+            <div class="legend-item"><div class="color-box" style="background: var(--warn-color); border: 1px solid #ccc;"></div> 潛在不穩定區 (黃)</div>
             <div class="legend-item"><div class="color-box" style="background: #000; border-radius: 50%;"></div> ΓL 負載點</div>
         </div>
 
         <div class="results" id="results-display"></div>
 
+        <div class="results" id="resistor-comparison" aria-live="polite"></div>
+        <div class="info-box">
+            <h3>電阻穩定化模型</h3>
+            <p>將理想電阻二埠串接於原放大器，以新的 S 參數重算穩定圓。表格比較 50 Ω 匹配增益與 μ、μ′ 穩定因子；μ > 1 且 μ′ > 1 表示無條件穩定。搜尋以 5 Ω 間距測試 5–500 Ω，選擇通過所有掃頻取樣點且在工作頻率增益最高的候選值。手動模型掃描 1–20 GHz（間距 0.1 GHz）；匯入模式使用檔案原始頻點。</p>
+            <p>手動模式使用教學用頻率模型，匯入模式使用檔案 S 參數；離散掃頻不代表連續頻帶或實際元件保證；未包含寄生、偏壓與雜訊模型，因此不估算雜訊指數。|Γin| > 1 僅表示可能提供負阻，實際起振仍需滿足回授幅度及相位條件。</p>
+        </div>
+        <div class="info-box">
+            <h3>穩定性判別準則與公式</h3>
+            <p>以下 S 參數皆為<strong>當前頻率、含已啟用電阻</strong>的有效二埠參數。無條件穩定指對所有被動源與負載（|ΓS| ≤ 1、|ΓL| ≤ 1）皆穩定；判別假設二埠本身在匹配終端下沒有內部不穩定模態。星號 * 表示複數共軛，|·| 表示複數大小。</p>
+            <p><strong>1. Rollett K–Δ 準則</strong></p>
+            <div class="formula"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Delta equals S11 S22 minus S12 S21"><mi>Δ</mi><mo>=</mo><msub><mi>S</mi><mn>11</mn></msub><msub><mi>S</mi><mn>22</mn></msub><mo>−</mo><msub><mi>S</mi><mn>12</mn></msub><msub><mi>S</mi><mn>21</mn></msub></math></div>
+            <div class="formula"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="K equals (1 minus absolute S11 squared minus absolute S22 squared plus absolute Delta squared) divided by twice absolute S12 S21"><mi>K</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><msup><mrow><mo>|</mo><msub><mi>S</mi><mn>11</mn></msub><mo>|</mo></mrow><mn>2</mn></msup><mo>−</mo><msup><mrow><mo>|</mo><msub><mi>S</mi><mn>22</mn></msub><mo>|</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mrow><mo>|</mo><mi>Δ</mi><mo>|</mo></mrow><mn>2</mn></msup></mrow><mrow><mn>2</mn><mo>|</mo><msub><mi>S</mi><mn>12</mn></msub><msub><mi>S</mi><mn>21</mn></msub><mo>|</mo></mrow></mfrac></math></div>
+            <p class="criterion">無條件穩定：K &gt; 1 且 |Δ| &lt; 1，兩者須同時成立。</p>
+            <p><strong>2. μ 與 μ′ 穩定因子</strong></p>
+            <div class="formula"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Mu stability factor"><mi>μ</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><msup><mrow><mo>|</mo><msub><mi>S</mi><mn>11</mn></msub><mo>|</mo></mrow><mn>2</mn></msup></mrow><mrow><mo>|</mo><msub><mi>S</mi><mn>22</mn></msub><mo>−</mo><mi>Δ</mi><msubsup><mi>S</mi><mn>11</mn><mo>*</mo></msubsup><mo>|</mo><mo>+</mo><mo>|</mo><msub><mi>S</mi><mn>12</mn></msub><msub><mi>S</mi><mn>21</mn></msub><mo>|</mo></mrow></mfrac></math></div>
+            <div class="formula"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Mu prime stability factor"><msup><mi>μ</mi><mo>′</mo></msup><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><msup><mrow><mo>|</mo><msub><mi>S</mi><mn>22</mn></msub><mo>|</mo></mrow><mn>2</mn></msup></mrow><mrow><mo>|</mo><msub><mi>S</mi><mn>11</mn></msub><mo>−</mo><mi>Δ</mi><msubsup><mi>S</mi><mn>22</mn><mo>*</mo></msubsup><mo>|</mo><mo>+</mo><mo>|</mo><msub><mi>S</mi><mn>12</mn></msub><msub><mi>S</mi><mn>21</mn></msub><mo>|</mo></mrow></mfrac></math></div>
+            <p class="criterion">本工具判定：μ &gt; 1 且 μ′ &gt; 1；全頻搜尋要求每個取樣頻點皆通過。</p>
+            <p>等於 1 為穩定邊界，不列為無條件穩定。未通過準則表示潛在不穩定，並非在任何終端下都一定振盪。當 S12·S21 = 0 時，K 公式分母為零，不應直接使用；單向二埠可檢查 |S11| &lt; 1 且 |S22| &lt; 1。其他退化情況亦須另行分析。</p>
+            <p><strong>3. 指定負載下的輸入反射</strong></p>
+            <div class="formula"><math xmlns="http://www.w3.org/1998/Math/MathML" aria-label="Input reflection equals S11 plus S12 S21 Gamma L divided by 1 minus S22 Gamma L"><msub><mi>Γ</mi><mtext>in</mtext></msub><mo>=</mo><msub><mi>S</mi><mn>11</mn></msub><mo>+</mo><mfrac><mrow><msub><mi>S</mi><mn>12</mn></msub><msub><mi>S</mi><mn>21</mn></msub><msub><mi>Γ</mi><mi>L</mi></msub></mrow><mrow><mn>1</mn><mo>−</mo><msub><mi>S</mi><mn>22</mn></msub><msub><mi>Γ</mi><mi>L</mi></msub></mrow></mfrac></math></div>
+            <p>|Γin| &gt; 1 表示此負載下輸入端可能呈現負電阻；仍需結合源端回授與相位條件才能判斷起振。穩定邊界的回授關係為 ΓS·Γin = 1（幅度為 1、相位為 2π 的整數倍），不能僅由 |Γin| &gt; 1 宣稱已起振。</p>
+        </div>
         <div class="info-box">
             <h3>💡 頻率響應判讀指南</h3>
             <ul>
-                <li>拖曳紫色的<strong>頻率滑桿</strong>，這等同於在網路上分析儀 (VNA) 上進行 Broadband Sweep。</li>
-                <li><strong>低頻危機：</strong> 當頻率降低時，<code>|S21|</code> 會急遽上升，您會看到穩定圓迅速擴大並吞噬史密斯圖，這是放大器最容易發生寄生震盪的區域。</li>
-                <li><strong>相位旋轉：</strong> 頻率改變會造成傳輸線的相位延遲，因此穩定圓會在圖上順時針旋轉。觀察您的 <code>ΓL</code> 負載點是否會在特定頻率下，不幸落入黃色起振區！</li>
+                <li>拖曳紫色的<strong>頻率滑桿</strong>，觀察教學模型中各頻率的 S 參數與穩定圓。</li>
+                <li><strong>低頻危機：</strong> 本模型中頻率降低時 <code>|S21|</code> 上升，但穩定性也受反向耦合與相位影響，請搭配 μ、μ′ 與全頻掃描判讀。</li>
+                <li><strong>相位旋轉：</strong> 頻率改變會造成傳輸線的相位延遲，因此穩定圓會在圖上順時針旋轉。綠色 Load Circle 對應 ΓL 平面；紅色 Source Circle 對應 ΓS 平面。兩者共用圖面，ΓL 應對照負載穩定圓，並以 |Γin| 數值確認負阻風險。</li>
             </ul>
         </div>
     </div>
 </div>
 
+<section id="page-resistance" class="panel" role="tabpanel" aria-labelledby="tab-resistance" hidden>
+    <h2>K 與 Gain 對電阻變化</h2>
+    <p>沿用第一分頁的 S 參數來源（手動模型或匯入檔案）；在固定工作頻率下，對每個阻值重新串接電阻二埠並計算 K 與匹配增益 Gain。</p>
+    <div class="sweep-controls">
+        <label>頻率 (GHz) <input id="k-frequency" type="number" min="1" max="20" step="0.1" value="10"></label>
+        <label>位置 <select id="k-position"><option value="input">輸入端</option><option value="output">輸出端</option></select></label>
+        <label>接法 <select id="k-type"><option value="series">串聯</option><option value="shunt">並聯至地</option></select></label>
+        <label>掃描上限 (Ω) <input id="k-maximum" type="number" min="1" max="10000" step="1" value="500"></label>
+    </div>
+    <p id="k-sweep-message" role="status"></p>
+    <h3>K / Gain 對電阻（左軸 K，右軸 dB）</h3>
+    <div id="k-chart"></div>
+    <div class="legend">
+        <span style="color:#6f42c1">━ K（左軸）</span><span style="color:#0077b6">━ Gain（右軸）</span>
+        <span>┄ 同色虛線：原電路</span><span style="color:#d9534f">┄ K = 1</span>
+        <span style="color:#238443">● 無條件穩定取樣點</span><span>│ 設定阻值</span>
+    </div>
+    <p id="gain-message" role="status"></p>
+    <h3>K / Gain 對頻率（依資料來源範圍）</h3>
+    <p id="frequency-message" role="status"></p>
+    <div id="frequency-chart"></div>
+    <div class="legend">
+        <span style="color:#6f42c1">━ K（左軸）</span><span style="color:#0077b6">━ Gain（右軸）</span>
+        <span>┄ 同色虛線：原電路</span><span style="color:#d9534f">┄ K = 1</span>
+        <span style="color:#238443">● 無條件穩定取樣點</span><span>│ 工作頻率</span>
+    </div>
+    <div id="k-readout" class="results" aria-live="polite"></div>
+    <div class="info-box">
+        <h3>曲線判讀</h3>
+        <p>Gain = 20 log₁₀|S21|（dB），表示兩端以 50 Ω 匹配時的功率增益；與第一分頁增益定義相同。每張圖左縱軸為 K、右縱軸為 Gain（dB）；兩者使用獨立刻度，請依顏色與軸標籤判讀。增益變化 ΔGain = 加電阻後 Gain − 原電路 Gain，負值表示增益降低。</p>
+        <p>K = (1 − |S11|² − |S22|² + |Δ|²) / (2|S12·S21|)，Δ = S11·S22 − S12·S21。</p>
+        <p>無條件穩定須同時滿足 K &gt; 1 與 |Δ| &lt; 1；綠點標示同時通過的取樣點。電阻圖固定目前工作頻率；頻率圖固定第一分頁的阻值與接法，使用匯入檔案的原始頻點；手動模型則以 0.1 GHz 間距掃描。將游標移至取樣點可查看 K、|Δ|、μ／μ′ 與 Gain。</p>
+        <p>電阻掃描一律模擬接入電阻；頻率掃描則遵循第一分頁的電阻啟用狀態，停用時與原電路重合。原電路以同色虛線比較。串聯從 0 Ω 開始，並聯從 1 Ω 開始。K 分母為零時顯示未定義，不繪製該點。此處調整頻率、位置與接法會同步至第一分頁。</p>
+    </div>
+</section>
+</main>
 <script>
     const width = 450, height = 450, radius = 210;
     const cx = width / 2, cy = height / 2;
+    let importedNetwork = null;
     const f0 = 10.0; // 基準頻率 10 GHz
 
     const params = {
@@ -108,7 +212,7 @@
             const p = params[key];
             const row = group.append("div").attr("class", "slider-row");
             row.append("span").text(label);
-            row.append("input").attr("type", "range").attr("min", p.min).attr("max", p.max).attr("step", p.step).attr("value", p.val)
+            row.append("input").attr("id", `slider-${key}`).attr("aria-label", `${portText} ${label}`).attr("type", "range").attr("min", p.min).attr("max", p.max).attr("step", p.step).attr("value", p.val)
                 .on("input", function() {
                     params[key].val = parseFloat(this.value);
                     d3.select(`#val-${key}`).text(this.value);
@@ -116,6 +220,7 @@
                 });
             row.append("span").attr("id", `val-${key}`).attr("class", "val-display").text(p.val);
         });
+        if (/^S[12][12]$/.test(portText)) group.append('div').attr('id', `detail-${portText.toLowerCase()}`).attr('class','s-detail');
     }
 
     createSlider("#freq-slider-container", "Frequency", "freq", "", true);
@@ -151,8 +256,138 @@
         }
     }
 
-    function updateAnalysis() {
-        let f = params.freq.val;
+    function parseTouchstone(text, filename) {
+        const extension=filename.match(/\.s(\d+)p$/i);
+        if (extension && Number(extension[1])!==2) throw new Error('此工具分析二埠放大器，請使用 .s2p；其他埠數尚未支援。');
+        let unit='GHZ', format='MA', order='21_12', reference=50;
+        let version=1, ports=2, expected=null, network=true, skipInfo=false, ended=false, optionSeen=false;
+        const records=[], pending=[];
+        const number=token=>{
+            if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?$/.test(token)) throw new Error(`無效數值：${token.slice(0,30)}`);
+            const value=Number(token.replace(/[dD]/,'e'));
+            if (!Number.isFinite(value)) throw new Error('檔案包含非有限數值。');
+            return value;
+        };
+        function pair(a,b) {
+            if (format==='RI') return math.complex(a,b);
+            if (format==='MA' && a<0) throw new Error('MA 格式的大小不可為負值。');
+            const magnitude=format==='DB'?10**(a/20):a;
+            if (!Number.isFinite(magnitude)) throw new Error('S 參數大小超出可計算範圍。');
+            return toComplex(magnitude,b);
+        }
+        for (const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)) {
+            const line=raw.split('!')[0].trim();
+            if (!line) continue;
+            if (/^\[End Information\]/i.test(line)) {skipInfo=false;continue;}
+            if (skipInfo) continue;
+            if (ended) throw new Error('[End] 後仍有資料。');
+            if (line.startsWith('#')) {
+                if (optionSeen || records.length || pending.length) throw new Error('選項列重複或出現在數據之後。');
+                optionSeen=true;
+                const tokens=line.slice(1).trim().toUpperCase().split(/\s+/).filter(Boolean);
+                for(let i=0;i<tokens.length;i++) {
+                    const token=tokens[i];
+                    if (['HZ','KHZ','MHZ','GHZ'].includes(token)) unit=token;
+                    else if (['RI','MA','DB'].includes(token)) format=token;
+                    else if (token==='S') continue;
+                    else if (token==='R') reference=number(tokens[++i]||'');
+                    else throw new Error(`不支援選項 ${token}；請使用 S 參數。`);
+                }
+                continue;
+            }
+            if (line.startsWith('[')) {
+                if (pending.length) throw new Error('頻點資料不完整。');
+                const match=line.match(/^\[([^\]]+)\]\s*(.*)$/);
+                if (!match) throw new Error('無效 Touchstone 關鍵字。');
+                const key=match[1].toLowerCase(), value=match[2].trim();
+                if (key==='version') {version=number(value); if(version<1||version>=3)throw new Error('不支援此 Touchstone 版本。');network=false;}
+                else if(key==='number of ports') {ports=number(value);if(ports!==2)throw new Error('僅支援二埠資料。');}
+                else if(key==='number of frequencies') expected=number(value);
+                else if(key==='two-port data order') {order=value.toUpperCase();if(!['21_12','12_21'].includes(order))throw new Error('不支援此二埠資料順序。');}
+                else if(key==='matrix format') {if(value.toLowerCase()!=='full')throw new Error('目前僅支援 Full 完整矩陣。');}
+                else if(key==='reference') {const refs=value.split(/\s+/).map(number);if(!refs.length||refs.some(v=>v!==50))throw new Error('目前僅支援各埠 50 Ω 參考阻抗。');}
+                else if(key==='network data') network=true;
+                else if(key==='noise data') network=false;
+                else if(key==='number of noise frequencies') {number(value);}
+                else if(key==='begin information') skipInfo=true;
+                else if(key==='end') {ended=true;network=false;}
+                else throw new Error(`尚未支援 [${match[1]}]，請匯出單端 Full S2P 格式。`);
+                continue;
+            }
+            if (!network) continue;
+            const tokens=line.split(/\s+/).map(number);
+            // Legacy two-port noise data begins with a lower frequency and five columns.
+            if (version<2 && pending.length===0 && tokens.length===5 && records.length && tokens[0]*({HZ:1e-9,KHZ:1e-6,MHZ:1e-3,GHZ:1}[unit])<records[records.length-1].frequency) {network=false;continue;}
+            pending.push(...tokens);
+            while(pending.length>=9) {
+                const row=pending.splice(0,9), frequency=row[0]*({HZ:1e-9,KHZ:1e-6,MHZ:1e-3,GHZ:1}[unit]);
+                if(frequency<0 || (records.length && frequency<=records[records.length-1].frequency)) throw new Error('頻率須非負且嚴格遞增，不可重複。');
+                const keys=order==='21_12'?['s11','s21','s12','s22']:['s11','s12','s21','s22'];
+                const sample={frequency};keys.forEach((key,i)=>sample[key]=pair(row[1+2*i],row[2+2*i]));
+                records.push(sample);
+                if(records.length>20000) throw new Error('最多支援 20000 個頻點。');
+            }
+        }
+        if(reference!==50)throw new Error('目前僅支援 50 Ω 參考阻抗，請先將檔案重新正規化至 50 Ω。');
+        if(pending.length)throw new Error('S2P 資料不完整：每個頻點須有頻率與四組 S 參數，共 9 個數值。');
+        if(!records.length)throw new Error('找不到可用的二埠 S 參數資料。');
+        if(expected!==null && expected!==records.length)throw new Error('頻點數與 [Number of Frequencies] 不符。');
+        return {records,unit,format,reference};
+    }
+    function interpolateNetwork(records, f) {
+        const first=records[0],last=records[records.length-1];
+        if(f<first.frequency || f>last.frequency) throw new Error('頻率超出匯入檔案範圍。');
+        let low=0,high=records.length-1;
+        while(high-low>1) {const mid=(low+high)>>1;if(records[mid].frequency<=f)low=mid;else high=mid;}
+        const a=records[low],b=records[high],t=a===b?0:(f-a.frequency)/(b.frequency-a.frequency);
+        const result={};
+        for(const key of ['s11','s12','s21','s22']) result[key]=math.complex(a[key].re+(b[key].re-a[key].re)*t,a[key].im+(b[key].im-a[key].im)*t);
+        return result;
+    }
+    function frequencyText(value) { return Number(value.toPrecision(7)).toString(); }
+    function displayedSParameters() {
+        const network=importedNetwork?baseNetwork(params.freq.val):null;
+        return ['s11','s21','s12','s22'].map(key=>{
+            const magnitude=network?math.abs(network[key]):params[`${key}_mag`].val;
+            const angle=network?Math.atan2(network[key].im,network[key].re)*180/Math.PI:params[`${key}_ang`].val;
+            return {key,magnitude,angle,db:20*Math.log10(magnitude)};
+        });
+    }
+    function syncSParameterDisplays() {
+        const fromFile=!!importedNetwork;
+        d3.select('#s-parameters-title').text(fromFile?`檔案 S 參數（${frequencyText(params.freq.val)} GHz）`:'基準 S 參數設定 (於 f0 = 10 GHz)');
+        d3.select('#s-parameters-note').text(fromFile?'顯示當前頻率、加電阻前的放大器 S 參數。幅度為線性值，角度為度；非原始頻點採複數線性插值。滑桿僅供顯示。':'手動設定 10 GHz 的基準值，由頻率模型產生其他頻率的 S 參數。');
+        for (const {key,magnitude,angle,db} of displayedSParameters()) {
+            for (const [suffix,value] of [['mag',magnitude],['ang',angle]]) {
+                const config=params[`${key}_${suffix}`];
+                d3.select(`#slider-${key}_${suffix}`)
+                    .attr('min',fromFile?(suffix==='mag'?0:-180):config.min)
+                    .attr('max',fromFile?(suffix==='mag'?Math.max(config.max,magnitude*1.05):180):config.max)
+                    .attr('step',fromFile?'any':config.step)
+                    .property('value',value).property('disabled',fromFile);
+                d3.select(`#val-${key}_${suffix}`).text(fromFile?(suffix==='mag'?(magnitude!==0 && magnitude<.0001?magnitude.toExponential(3):Number(magnitude.toPrecision(6)).toString()):angle.toFixed(2)+'°'):value);
+            }
+            d3.select(`#detail-${key}`).text(fromFile?`|${key.toUpperCase()}| = ${Number.isFinite(db)?db.toFixed(3):'−∞'} dB${magnitude===0?'；幅度為 0，相位未定義':''}`:'');
+        }
+    }
+    function configureDataSource() {
+        const records=importedNetwork?.records;
+        const min=records?records[0].frequency:1, max=records?records[records.length-1].frequency:20;
+        params.freq.min=min;params.freq.max=max;
+        params.freq.val=Math.max(min,Math.min(max,params.freq.val));
+        sweepFrequencies=records?records.map(r=>r.frequency):Array.from({length:191},(_,i)=>1+i/10);
+        d3.select('#freq-slider-container input').attr('min',min).attr('max',max).attr('step',records?(max>min?(max-min)/1000:1):0.1).property('value',params.freq.val).property('disabled',min===max);
+        d3.select('#val-freq').text(frequencyText(params.freq.val));
+        const frequencyInput=document.getElementById('k-frequency');
+        frequencyInput.min=min;frequencyInput.max=max;frequencyInput.step=records?'any':'0.1';frequencyInput.disabled=min===max;
+        d3.select('#sliders-container').selectAll('input').property('disabled',!!records);
+        document.getElementById('reset-touchstone').disabled=!records;
+        document.getElementById('design-message').textContent='';
+        updateAnalysis();
+    }
+    function baseNetwork(f) {
+        if (importedNetwork) return interpolateNetwork(importedNetwork.records, f);
+
         
         // 物理頻率響應模型建構
         // 1. 延遲 (Phase Rotation): 每 GHz 產生一定的相位旋轉 (S11/S22 走兩次路徑轉兩倍)
@@ -170,6 +405,174 @@
         let s12 = toComplex(mag12, params.s12_ang.val + phase_offset);
         let s21 = toComplex(mag21, params.s21_ang.val + phase_offset);
         let s22 = toComplex(params.s22_mag.val, params.s22_ang.val + (phase_offset * 2));
+        return {s11, s12, s21, s22};
+    }
+    const z = value => math.complex(value, 0);
+    function cascade(a, b) {
+        const d = math.subtract(1, math.multiply(a.s22, b.s11));
+        return {
+            s11: math.add(a.s11, math.divide(math.multiply(a.s12, a.s21, b.s11), d)),
+            s12: math.divide(math.multiply(a.s12, b.s12), d),
+            s21: math.divide(math.multiply(a.s21, b.s21), d),
+            s22: math.add(b.s22, math.divide(math.multiply(b.s12, b.s21, a.s22), d))
+        };
+    }
+    function designSettings() {
+        return {enabled: document.getElementById('resistor-enabled').checked,
+            position: document.getElementById('resistor-position').value,
+            type: document.getElementById('resistor-type').value,
+            resistance: Number(document.getElementById('resistor-value').value)};
+    }
+    function validDesign(d) {
+        return Number.isFinite(d.resistance) && d.resistance >= (d.type === 'shunt' ? 1 : 0) && d.resistance <= 10000;
+    }
+    function withResistor(base, d) {
+        if (!d.enabled) return base;
+        const n = d.type === 'series' ? d.resistance / 50 : 50 / d.resistance;
+        const reflection = (d.type === 'series' ? n : -n) / (2 + n);
+        const resistor = {s11: z(reflection), s22: z(reflection), s12: z(2 / (2 + n)), s21: z(2 / (2 + n))};
+        return d.position === 'input' ? cascade(resistor, base) : cascade(base, resistor);
+    }
+    function metrics(s) {
+        const delta = math.subtract(math.multiply(s.s11, s.s22), math.multiply(s.s12, s.s21));
+        const a = math.abs(s.s11), b = math.abs(s.s22), c = math.abs(delta);
+        const product = math.abs(math.multiply(s.s12, s.s21));
+        const mu = (1-a*a) / (math.abs(math.subtract(s.s22, math.multiply(delta, math.conj(s.s11)))) + product);
+        const mup = (1-b*b) / (math.abs(math.subtract(s.s11, math.multiply(delta, math.conj(s.s22)))) + product);
+        return {mu, mup, delta: c, K: product === 0 ? NaN : (1-a*a-b*b+c*c)/(2*product), stable: mu > 1 && mup > 1,
+            gain: 20 * Math.log10(math.abs(s.s21))};
+    }
+    let sweepFrequencies = Array.from({length:191}, (_, i) => 1 + i / 10);
+    function sweep(networks, design) {
+        const values = networks.map(s => metrics(design ? withResistor(s, design) : s));
+        return {count: values.filter(m => m.stable).length,
+            minimum: Math.min(...values.map(m => Math.min(m.mu, m.mup)))};
+    }
+    function showComparison(base, effective, design) {
+        const before = metrics(base), after = metrics(effective);
+        const networks = sweepFrequencies.map(baseNetwork);
+        const b = sweep(networks), a = sweep(networks, design);
+        const fmt = v => Number.isNaN(v) ? '未定義' : v.toFixed(3);
+        document.getElementById('resistor-comparison').innerHTML = `
+            <strong>加電阻前後比較 · ${design.enabled ? `${design.position === 'input' ? '輸入' : '輸出'}端${design.type === 'series' ? '串聯' : '並聯'} ${design.resistance} Ω` : '電阻已停用'}</strong>
+            <table><thead><tr><th>指標</th><th>原電路</th><th>設計後</th></tr></thead><tbody>
+            <tr><td>匹配增益 (dB)</td><td>${fmt(before.gain)}</td><td>${fmt(after.gain)}</td></tr>
+            <tr><td>μ / μ′</td><td>${fmt(before.mu)} / ${fmt(before.mup)}</td><td>${fmt(after.mu)} / ${fmt(after.mup)}</td></tr>
+            <tr><td>穩定頻點 / ${sweepFrequencies.length}</td><td>${b.count}</td><td>${a.count}</td></tr>
+            <tr><td>全頻最小 μ、μ′</td><td>${fmt(b.minimum)}</td><td>${fmt(a.minimum)}</td></tr>
+            </tbody></table><p>${a.count === sweepFrequencies.length ? '全部取樣頻點皆無條件穩定' : '仍有取樣頻點未達無條件穩定'}；增益變化 ${fmt(after.gain - before.gain)} dB。</p>`;
+    }
+    function resistanceSamples(maximum, type) {
+        const minimum = type === 'series' ? 0 : 1;
+        const count = Math.min(500, Math.max(1, Math.ceil(maximum - minimum)));
+        return Array.from({length: count + 1}, (_, i) => minimum + (maximum-minimum)*i/count);
+    }
+    function frequencySamples(design) {
+        return sweepFrequencies.map(frequency => {
+            const base = baseNetwork(frequency);
+            return {value: frequency, ...metrics(withResistor(base, design)), original: metrics(base)};
+        });
+    }
+    function drawCombinedChart(selector, data, domain, xLabel, marker) {
+        const chart = d3.select(selector);
+        chart.selectAll('*').remove();
+        const w=960, h=440, margin={left:75,right:85,top:30,bottom:65};
+        const root=chart.append('svg').attr('viewBox',`0 0 ${w} ${h}`).attr('role','img').attr('aria-label',`K 與 Gain 對${xLabel}雙縱軸圖`);
+        const x=d3.scaleLinear().domain(domain).range([margin.left,w-margin.right]);
+        function scaleFor(key, anchors) {
+            const values=[...anchors];
+            data.forEach(d=>{if(Number.isFinite(d[key]))values.push(d[key]);if(Number.isFinite(d.original[key]))values.push(d.original[key]);});
+            const extent=d3.extent(values.length?values:[0,1]);
+            const span=Math.max(1,extent[1]-extent[0]);
+            return d3.scaleLinear().domain([extent[0]-span*.08,extent[1]+span*.08]).nice().range([h-margin.bottom,margin.top]);
+        }
+        const yK=scaleFor('K',[0,1]), yGain=scaleFor('gain',[]);
+        root.append('g').attr('transform',`translate(0,${h-margin.bottom})`).call(d3.axisBottom(x));
+        root.append('g').attr('transform',`translate(${margin.left},0)`).attr('color','#6f42c1').call(d3.axisLeft(yK).ticks(7));
+        root.append('g').attr('transform',`translate(${w-margin.right},0)`).attr('color','#0077b6').call(d3.axisRight(yGain).ticks(7));
+        root.append('text').attr('x',w/2).attr('y',h-15).attr('text-anchor','middle').text(xLabel);
+        root.append('text').attr('x',margin.left).attr('y',18).attr('fill','#6f42c1').text('K（左軸）');
+        root.append('text').attr('x',w-margin.right).attr('y',18).attr('text-anchor','end').attr('fill','#0077b6').text('Gain (dB，右軸)');
+        root.append('line').attr('x1',margin.left).attr('x2',w-margin.right).attr('y1',yK(1)).attr('y2',yK(1)).attr('stroke','#d9534f').attr('stroke-dasharray','6 4');
+        const fmt=v=>Number.isFinite(v)?v.toFixed(4):v===-Infinity?'−∞':v===Infinity?'+∞':'未定義';
+        for (const [key,y,color] of [['K',yK,'#6f42c1'],['gain',yGain,'#0077b6']]) {
+            const line=d3.line().defined(d=>Number.isFinite(d.metric)).x(d=>x(d.value)).y(d=>y(d.metric));
+            root.append('path').datum(data.map(d=>({value:d.value,metric:d.original[key]}))).attr('fill','none').attr('stroke',color).attr('stroke-width',1.5).attr('stroke-dasharray','7 4').attr('opacity',.65).attr('d',line);
+            root.append('path').datum(data.map(d=>({value:d.value,metric:d[key]}))).attr('fill','none').attr('stroke',color).attr('stroke-width',2).attr('d',line);
+            root.selectAll(`.${key}-point`).data(data.filter(d=>Number.isFinite(d[key]))).join('circle').attr('class',`${key}-point`).attr('cx',d=>x(d.value)).attr('cy',d=>y(d[key])).attr('r',3).attr('fill',d=>d.stable?'#238443':color).append('title').text(d=>`${xLabel}: ${d.value.toFixed(2)}\nK = ${fmt(d.K)}\n|Δ| = ${fmt(d.delta)}\nμ / μ′ = ${fmt(d.mu)} / ${fmt(d.mup)}\nGain = ${fmt(d.gain)} dB\nΔGain = ${fmt(d.gain-d.original.gain)} dB\n${d.stable?'無條件穩定':'未達無條件穩定'}`);
+        }
+        if (Number.isFinite(marker) && marker>=domain[0] && marker<=domain[1]) {
+            root.append('line').attr('x1',x(marker)).attr('x2',x(marker)).attr('y1',margin.top).attr('y2',h-margin.bottom).attr('stroke','#222').attr('stroke-dasharray','3 3');
+        }
+    }
+    function updateFrequencyPlot() {
+        const design=designSettings();
+        const message=document.getElementById('frequency-message');
+        d3.select('#frequency-chart').selectAll('*').remove();
+        if (design.enabled && !validDesign(design)) {
+            message.textContent='第一分頁電阻值無效，請先修正後再進行頻率掃描。';
+            return;
+        }
+        const data=frequencySamples(design);
+        drawCombinedChart('#frequency-chart',data,params.freq.min===params.freq.max?[params.freq.min-Math.max(1e-6,params.freq.min*.01),params.freq.max+Math.max(1e-6,params.freq.max*.01)]:[params.freq.min,params.freq.max],'頻率 (GHz)',params.freq.val);
+        const finiteK=data.filter(d=>Number.isFinite(d.K)).length;
+        const finiteGain=data.filter(d=>Number.isFinite(d.gain)).length;
+        message.textContent=`${design.enabled?`${design.position==='input'?'輸入端':'輸出端'}${design.type==='series'?'串聯':'並聯'} ${design.resistance} Ω`:'電阻已停用（原電路）'} · ${frequencyText(params.freq.min)}–${frequencyText(params.freq.max)} GHz，${importedNetwork?'使用檔案原始頻點':'間距 0.1 GHz'} · ${data.filter(d=>d.stable).length} / ${data.length} 個頻點無條件穩定。${finiteK<data.length?'部分或全部 K 未定義，未繪製對應點。':''}${finiteGain<data.length?'部分或全部 Gain 為無限值或未定義，未繪製對應點。':''}`;
+    }
+    function updateResistancePlot() {
+        const panel = document.getElementById('page-resistance');
+        if (panel.hidden) return;
+        updateFrequencyPlot();
+        const design = {...designSettings(), enabled: true};
+        document.getElementById('k-frequency').value = params.freq.val;
+        document.getElementById('k-position').value = design.position;
+        document.getElementById('k-type').value = design.type;
+        const maximum = Number(document.getElementById('k-maximum').value);
+        const chart = d3.select('#k-chart');
+        chart.selectAll('*').remove();
+        document.getElementById('gain-message').textContent = '';
+        const message = document.getElementById('k-sweep-message');
+        if (!Number.isFinite(maximum) || maximum < 1 || maximum > 10000) {
+            message.textContent = '請輸入 1–10000 Ω 的掃描上限。';
+            document.getElementById('k-readout').textContent = '';
+            return;
+        }
+        const base = baseNetwork(params.freq.val), original = metrics(base);
+        const values = resistanceSamples(maximum, design.type);
+        if (validDesign(design) && design.resistance <= maximum) values.push(design.resistance);
+        const data = [...new Set(values)].sort((a,b) => a-b).map(resistance => ({resistance, ...metrics(withResistor(base, {...design, resistance}))}));
+        const finite = data.filter(d => Number.isFinite(d.K));
+        message.textContent = `${frequencyText(params.freq.val)} GHz · ${design.position === 'input' ? '輸入端' : '輸出端'}${design.type === 'series' ? '串聯' : '並聯'} · ${data.length} 個取樣點；綠點 ${data.filter(d => d.K > 1 && d.delta < 1).length} 個。`;
+        drawCombinedChart('#k-chart',data.map(d=>({...d,value:d.resistance,original})),[0,maximum],'電阻 R (Ω)',validDesign(design)?design.resistance:NaN);
+        const finiteGain=data.filter(d=>Number.isFinite(d.gain));
+        if (!finiteGain.length) document.getElementById('gain-message').textContent = math.abs(base.s21) === 0 ? 'S21 = 0：所有取樣點 Gain = −∞ dB，無有限增益曲線可繪製。' : '所有取樣點的增益皆為無限值或未定義，無法繪製曲線。';
+        else if (finiteGain.length<data.length) document.getElementById('gain-message').textContent='部分增益為無限值或未定義，未繪製這些點。';
+        const fmt=v=>Number.isFinite(v)?v.toFixed(4):v===-Infinity?'−∞':v===Infinity?'+∞':'未定義';
+        const selected=validDesign(design)?metrics(withResistor(base,design)):null;
+        const network=validDesign(design)?withResistor(base,design):null;
+        const polar=v=>`${math.abs(v).toFixed(4)} ∠ ${(Math.atan2(v.im,v.re)*180/Math.PI).toFixed(2)}°`;
+        document.getElementById('k-readout').innerHTML = `<strong>設定阻值 ${validDesign(design)?design.resistance+' Ω':'無效'}</strong>${design.resistance>maximum?'（超出圖示範圍）':''}<table><thead><tr><th>目前頻率指標</th><th>原電路</th><th>接入設定電阻後</th></tr></thead><tbody>
+            <tr><td>K</td><td>${fmt(original.K)}</td><td>${selected?fmt(selected.K):'—'}</td></tr>
+            <tr><td>|Δ|</td><td>${fmt(original.delta)}</td><td>${selected?fmt(selected.delta):'—'}</td></tr>
+            <tr><td>匹配增益 (dB)</td><td>${fmt(original.gain)}</td><td>${selected?fmt(selected.gain):'—'}</td></tr>
+            <tr><td>增益變化 ΔGain (dB)</td><td>0</td><td>${selected?fmt(selected.gain-original.gain):'—'}</td></tr>
+            ${['s11','s12','s21','s22'].map(key=>`<tr><td>${key.toUpperCase()}</td><td>${polar(base[key])}</td><td>${network?polar(network[key]):'—'}</td></tr>`).join('')}
+            </tbody></table>${finite.length===0?'<p>K 未定義：請檢查 S12·S21 是否為零，改用單向二埠準則。</p>':''}`;
+    }
+    function updateAnalysis() {
+        syncSParameterDisplays();
+        updateResistancePlot();
+        const design = designSettings();
+        if (design.enabled && !validDesign(design)) {
+            document.getElementById('design-message').textContent = '請輸入有效電阻值：串聯 0–10000 Ω，並聯 1–10000 Ω。';
+            return;
+        }
+        const f = params.freq.val;
+        const base = baseNetwork(f);
+        const effective = withResistor(base, design);
+        const {s11, s12, s21, s22} = effective;
+        const mag21 = math.abs(s21);
+        showComparison(base, effective, design);
         let gL  = toComplex(params.gL_mag.val,  params.gL_ang.val);
 
         let delta = math.subtract(math.multiply(s11, s22), math.multiply(s12, s21));
@@ -198,21 +601,23 @@
         
         let svg_Cs = mapToSVG(Cs); let svg_Cl = mapToSVG(Cl); let svg_gL = mapToSVG(gL);
 
+        if (Number.isFinite(Rs) && Number.isFinite(Rl) && Number.isFinite(Cs.re) && Number.isFinite(Cs.im) && Number.isFinite(Cl.re) && Number.isFinite(Cl.im)) {
         // Origin Test
         drawUnstableRegion(svg_Cs, Rs * radius, (s22_mag < 1) !== (math.abs(Cs) < Rs));
         drawUnstableRegion(svg_Cl, Rl * radius, (s11_mag < 1) !== (math.abs(Cl) < Rl));
 
         dynamicLayer.append("circle").attr("cx", svg_Cs.x).attr("cy", svg_Cs.y).attr("r", Rs * radius).style("fill", "none").style("stroke", "#d9534f").style("stroke-width", 1.5);
         dynamicLayer.append("circle").attr("cx", svg_Cl.x).attr("cy", svg_Cl.y).attr("r", Rl * radius).style("fill", "none").style("stroke", "#5cb85c").style("stroke-width", 1.5);
+        }
         dynamicLayer.append("circle").attr("cx", svg_gL.x).attr("cy", svg_gL.y).attr("r", 5).style("fill", "#000");
         dynamicLayer.append("text").attr("x", svg_gL.x + 8).attr("y", svg_gL.y + 4).text("ΓL").style("font-size", "12px").style("font-weight", "bold");
 
-        let kStatus = (K > 1 && delta_mag < 1) ? "<span class='status stable'>無條件穩定 (Safe)</span>" : "<span class='status unstable'>潛在不穩定 (Risk)</span>";
-        let oscStatus = gIn_mag > 1.0 ? "<span class='status osc-success'>✅ 滿足起振條件 (|Γin| > 1)</span>" : "<span class='status'>❌ 系統衰減中 (|Γin| < 1)</span>";
+        let kStatus = metrics(effective).stable ? "<span class='status stable'>無條件穩定 (Safe)</span>" : "<span class='status unstable'>潛在不穩定 (Risk)</span>";
+        let oscStatus = gIn_mag > 1.0 ? "<span class='status osc-success'>可能提供負阻 (|Γin| > 1)</span>" : "<span class='status'>未達負阻條件 (|Γin| ≤ 1)</span>";
 
         d3.select("#results-display").html(`
             <div style="color: var(--freq-color); font-weight: bold; font-size: 1.1em; border-bottom: 1px solid #ccc; padding-bottom: 5px; margin-bottom: 10px;">
-                當前運算頻率 : ${f.toFixed(1)} GHz
+                當前運算頻率 : ${frequencyText(f)} GHz
             </div>
             <div>1. 當下有效增益 : |S21| = <strong>${mag21.toFixed(2)}</strong></div>
             <div>2. 放大器本質 : K = <strong>${K.toFixed(3)}</strong> <br>${kStatus}</div>
@@ -223,6 +628,100 @@
         `);
     }
 
+    ['resistor-enabled', 'resistor-position', 'resistor-type', 'resistor-value'].forEach(id => {
+        document.getElementById(id).addEventListener('input', () => {
+            document.getElementById('design-message').textContent = '';
+            updateAnalysis();
+        });
+    });
+    document.getElementById('find-resistor').addEventListener('click', async function() {
+        this.disabled = true;
+        const message = document.getElementById('design-message');
+        message.textContent = '正在搜尋 5–500 Ω…';
+        await new Promise(resolve => setTimeout(resolve, 20));
+        try {
+            const design = {...designSettings(), enabled: true};
+            const networks = sweepFrequencies.map(baseNetwork);
+            const sourceAtStart=importedNetwork;
+            const settingsAtStart=JSON.stringify({params,design:designSettings()});
+            let best = null;
+            for (let resistance = 5; resistance <= 500; resistance += 5) {
+                if (resistance % 25 === 0) await new Promise(resolve=>setTimeout(resolve,0));
+                if (sourceAtStart!==importedNetwork || settingsAtStart!==JSON.stringify({params,design:designSettings()})) {
+                    message.textContent='設定或資料來源已變更，搜尋已取消，請重新搜尋。';
+                    return;
+                }
+                const candidate = {...design, resistance};
+                if (sweep(networks, candidate).count !== sweepFrequencies.length) continue;
+                const gain = metrics(withResistor(baseNetwork(params.freq.val), candidate)).gain;
+                if (!best || gain > best.gain) best = {resistance, gain};
+            }
+            if (best) {
+                document.getElementById('resistor-value').value = best.resistance;
+                document.getElementById('resistor-enabled').checked = true;
+                updateAnalysis();
+                message.textContent = `已套用 ${best.resistance} Ω：此接法在候選值中通過全部取樣頻點且工作頻率增益最高。`;
+            } else message.textContent = '此位置與接法在 5–500 Ω 候選值中無全頻段穩定解，請嘗試其他位置或接法。';
+        } finally { this.disabled = false; }
+    });
+    function selectTab(name, focus=false) {
+        for (const key of ['smith','resistance']) {
+            const active=key===name, button=document.getElementById(`tab-${key}`);
+            button.setAttribute('aria-selected', String(active));
+            button.tabIndex=active?0:-1;
+            document.getElementById(`page-${key}`).hidden=!active;
+            if (active && focus) button.focus();
+        }
+        if (name==='resistance') updateResistancePlot();
+    }
+    ['smith','resistance'].forEach(name => {
+        const button=document.getElementById(`tab-${name}`);
+        button.addEventListener('click',()=>selectTab(name));
+        button.addEventListener('keydown',event=>{
+            if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
+                event.preventDefault();
+                selectTab(event.key==='Home'?'smith':event.key==='End'?'resistance':name==='smith'?'resistance':'smith',true);
+            }
+        });
+    });
+    document.getElementById('k-maximum').addEventListener('input',updateResistancePlot);
+    for (const field of ['position','type']) {
+        document.getElementById(`k-${field}`).addEventListener('change',function() {
+            document.getElementById(`resistor-${field}`).value=this.value;
+            document.getElementById('design-message').textContent='';
+            updateAnalysis();
+        });
+    }
+    document.getElementById('k-frequency').addEventListener('change',function() {
+        const value=Number(this.value);
+        if (!Number.isFinite(value) || value<params.freq.min || value>params.freq.max || !this.value) {
+            this.value=params.freq.val;
+            return;
+        }
+        params.freq.val=importedNetwork?value:Math.round(value*10)/10;
+        d3.select('#freq-slider-container input').property('value',params.freq.val);
+        d3.select('#val-freq').text(params.freq.val);
+        updateAnalysis();
+    });
+    document.getElementById('touchstone-file').addEventListener('change', async function() {
+        const file=this.files?.[0];
+        if(!file)return;
+        const status=document.getElementById('touchstone-status');
+        try {
+            if(!/\.(s\d+p|ts|snp)$/i.test(file.name))throw new Error('請選擇 .s2p、.ts 或 .snp 檔案。');
+            if(file.size>5*1024*1024)throw new Error('檔案上限為 5 MB。');
+            const parsed=parseTouchstone(await file.text(),file.name);
+            importedNetwork=parsed;
+            configureDataSource();
+            status.textContent=`已匯入 ${file.name} · ${parsed.records.length} 個頻點 · ${frequencyText(params.freq.min)}–${frequencyText(params.freq.max)} GHz · ${parsed.format} · 50 Ω。兩頁皆使用檔案 S 參數。`;
+        } catch(error) {status.textContent=`匯入失敗：${error.message} 原資料來源保留。`;}
+        this.value='';
+    });
+    document.getElementById('reset-touchstone').addEventListener('click',function() {
+        importedNetwork=null;
+        configureDataSource();
+        document.getElementById('touchstone-status').textContent='已還原手動教學模型，原手動 S 參數設定已保留。';
+    });
     updateAnalysis();
 </script>
 </body>
